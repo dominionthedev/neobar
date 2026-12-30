@@ -17,10 +17,21 @@ return {
     name = "plugins",
 
     open = function()
-        require("lazy.view").show()
+        local ok, view = pcall(require, "lazy.view")
+        if not ok then
+            vim.notify("neobar: lazy.nvim is not available", vim.log.levels.WARN)
+            return
+        end
+        view.show()
+    end,
+
+    -- show() only ever shows, so it can't double as a toggle.
+    close = function()
+        require("lazy.view").view:close()
     end,
 
     is_open = function()
-        return require("lazy.view").visible() and true or false
+        local ok, view = pcall(require, "lazy.view")
+        return ok and view.visible() and true or false
     end,
 }

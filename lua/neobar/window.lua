@@ -42,11 +42,8 @@ local function define_highlights()
     vim.api.nvim_set_hl(0, "NeobarBg", { link = "NormalFloat", default = true })
 end
 
--- Only rows for adapters that actually exist get rendered — icons.lua
--- lists all seven planned slots, but explorer/git/plugins are the only
--- ones with a real adapter so far. Rendering a row for an adapter that
--- doesn't exist yet would mean every click silently does nothing,
--- which is worse than just not showing it.
+-- Only registered adapters get a row: a disabled slot has no adapter, and
+-- an icon for it would silently do nothing when clicked.
 local function active_icons()
     local out = {}
     for _, entry in ipairs(icons) do
@@ -280,28 +277,32 @@ local function adapter_for_line(linenr)
     return neobar.get(name)
 end
 
-local function activate_line(linenr)
-    local adapter = adapter_for_line(linenr)
-    if not adapter then
-        return
+--- Open or close a tool from the bar.
+local function activate(name)
+    -- Act from the window the user came from, so tools open relative to
+    -- (and hand focus back to) their code rather than this narrow strip.
+    if vim.api.nvim_get_current_win() == M.win then
+        vim.cmd("wincmd p")
     end
     -- Route through layout so exclusive-per-side switching works.
-    require("neobar.layout").open(adapter.name)
+    require("neobar.layout").open(name)
     vim.defer_fn(M.render, 50)
+end
+
+local function activate_line(linenr)
+    local adapter = adapter_for_line(linenr)
+    if adapter then
+        activate(adapter.name)
+    end
 end
 
 local function setup_buf_keymaps(buf)
     -- 1-9 activates the Nth visible icon (by order), not by buffer line.
     for i = 1, 9 do
         vim.keymap.set("n", tostring(i), function()
-            local entries = active_icons()
-            local entry = entries[i]
-            if not entry then
-                return
-            end
-            if neobar.get(entry.adapter) then
-                require("neobar.layout").open(entry.adapter)
-                vim.defer_fn(M.render, 50)
+            local entry = active_icons()[i]
+            if entry then
+                activate(entry.adapter)
             end
         end, { buffer = buf, nowait = true, silent = true })
     end
@@ -310,16 +311,18 @@ local function setup_buf_keymaps(buf)
         activate_line(vim.api.nvim_win_get_cursor(0)[1])
     end, { buffer = buf, silent = true })
 
-    vim.keymap.set("n", "<LeftMouse>", function()
+    -- Release, not press: a buffer-local map only applies once this buffer
+    -- is current, and it's the press that makes it so. Mapping the press
+    -- would mean every icon needs two clicks when coming from elsewhere.
+    -- Insert and visual mode survive a click into another window.
+    vim.keymap.set({ "n", "i", "x" }, "<LeftRelease>", function()
         local mouse = vim.fn.getmousepos()
-        if mouse.winid ~= M.win then
-            -- click landed in some other window while this buffer
-            -- happened to be focused-mapped; let it behave like a
-            -- normal click there instead of swallowing it
-            vim.api.nvim_set_current_win(mouse.winid)
-            return
-        end
-        activate_line(mouse.line)
+        vim.cmd("stopinsert")
+        vim.schedule(function()
+            if mouse.winid == M.win then
+                activate_line(mouse.line)
+            end
+        end)
     end, { buffer = buf, silent = true })
 
     -- Keep the cursor from sliding horizontally through pad spaces.
@@ -328,11 +331,35 @@ local function setup_buf_keymaps(buf)
     end
 end
 
---- Open (or focus, if already open) the neobar window. edgy.nvim is
---- expected to immediately relocate this into its configured edgebar
---- slot based on filetype (see neobar.edgy.view()). The raw
---- position/size passed to nvim_open_win here is only a reasonable
---- fallback if edgy isn't loaded/enabled.
+--- Without edgy's own handling, `:q` on the last file would leave Neovim
+--- open with nothing but the bar in it.
+local function quit_with_last_window(bar)
+    vim.api.nvim_create_autocmd("WinClosed", {
+        group = vim.api.nvim_create_augroup("NeobarLastWindow", { clear = true }),
+        callback = vim.schedule_wrap(function()
+            if M.win ~= bar or not vim.api.nvim_win_is_valid(bar) then
+                return
+            end
+            local tab = vim.api.nvim_win_get_tabpage(bar)
+            for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+                if win ~= bar and vim.api.nvim_win_get_config(win).relative == "" then
+                    return
+                end
+            end
+            vim.api.nvim_win_call(bar, function()
+                -- Refused when some hidden buffer has unsaved changes.
+                local ok, err = pcall(vim.cmd, "quit")
+                if not ok then
+                    vim.notify("neobar: " .. err, vim.log.levels.ERROR)
+                end
+            end)
+        end),
+    })
+end
+
+--- Open (or focus, if already open) the neobar window. With edgy, this is
+--- a float that edgy immediately relocates into its edgebar based on
+--- filetype (see neobar.edgy.view()); without it, a full-height split.
 function M.open()
     if M.win and vim.api.nvim_win_is_valid(M.win) then
         vim.api.nvim_set_current_win(M.win)
@@ -350,16 +377,29 @@ function M.open()
     local position = cfg.position or "left"
     local col = (position == "left") and 0 or (vim.o.columns - width)
 
-    M.win = vim.api.nvim_open_win(buf, false, {
-        relative = "editor",
-        width = width,
-        height = vim.o.lines - 2,
-        row = 0,
-        col = col,
-        style = "minimal",
-        border = "none",
-        focusable = true,
-    })
+    if cfg.edgy ~= false and package.loaded["edgy"] then
+        M.win = vim.api.nvim_open_win(buf, false, {
+            relative = "editor",
+            width = width,
+            height = vim.o.lines - 2,
+            row = 0,
+            col = col,
+            style = "minimal",
+            border = "none",
+            focusable = true,
+        })
+    else
+        -- Nobody will dock a float for us, and an undocked one would sit
+        -- on top of the text, so take a real column of our own.
+        M.win = vim.api.nvim_open_win(buf, false, {
+            split = position == "right" and "right" or "left",
+            win = -1,
+            width = width,
+            style = "minimal",
+        })
+        vim.wo[M.win].winfixwidth = true
+        quit_with_last_window(M.win)
+    end
 
     vim.wo[M.win].cursorline = false
     vim.wo[M.win].number = false
@@ -381,6 +421,7 @@ function M.focus()
         return
     end
     M.open()
+    vim.api.nvim_set_current_win(M.win)
 end
 
 --- Close the neobar window and tear down refresh watchers.

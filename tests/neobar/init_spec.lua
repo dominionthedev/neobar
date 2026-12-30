@@ -50,6 +50,22 @@ describe("neobar (registry + setup)", function()
         end)
     end)
 
+    it("keeps the icon of an adapter registered before setup()", function()
+        neobar.register({
+            name = "__early",
+            icon = "E",
+            open = function() end,
+            is_open = function()
+                return false
+            end,
+        })
+        neobar.setup({ edgy = false })
+        local found = vim.tbl_filter(function(entry)
+            return entry.name == "__early"
+        end, neobar.custom_icons())
+        assert.are.equal(1, #found)
+    end)
+
     describe("setup()", function()
         -- NOTE: init.lua's adapter table and resolved opts are
         -- module-level locals with no reset function exposed (by

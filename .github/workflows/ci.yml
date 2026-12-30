@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        neovim: [v0.10.4, v0.11.5, stable]
+    name: Neovim ${{ matrix.neovim }}
+    steps:
+      - uses: actions/checkout@v5
+
+      # Not apt: it ships 0.9.5, years behind what people actually run.
+      - name: Install Neovim
+        run: |
+          mkdir -p "$RUNNER_TEMP/nvim"
+          curl -fsSL "https://github.com/neovim/neovim/releases/download/${{ matrix.neovim }}/nvim-linux-x86_64.tar.gz" \
+            | tar xz -C "$RUNNER_TEMP/nvim" --strip-components 1
+          echo "$RUNNER_TEMP/nvim/bin" >> "$GITHUB_PATH"
+
+      - name: Vendor test dependencies
+        run: |
+          git clone --depth 1 https://github.com/MunifTanjim/nui.nvim.git .deps/nui.nvim
+          git clone --depth 1 https://github.com/nvim-lua/plenary.nvim.git .deps/plenary.nvim
+
+      - name: Run tests
+        run: scripts/test.sh
