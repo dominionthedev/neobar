@@ -13,7 +13,7 @@ Neobar doesn't reimplement anything. It doesn't have its own file explorer, its 
 
 ## Status
 
-All seven slots have a real adapter:
+All eight slots have a real adapter:
 
 | Slot | Backs onto | State |
 |---|---|---|
@@ -24,6 +24,7 @@ All seven slots have a real adapter:
 | debug | nvim-dap-ui | done |
 | test | neotest summary | done |
 | run | overseer.nvim task list | done |
+| terminal | `Snacks.terminal()` or toggleterm.nvim | done |
 
 Adapters that depend on a plugin you don't have installed still register, but `open()` notifies and no-ops; `is_open()` returns false.
 
@@ -80,7 +81,11 @@ With the above, neobar registers its adapters and, on `VimEnter`, calls `edgy.op
 }
 ```
 
-Then open it yourself with `:Neobar` or `:NeobarToggle`.
+Then open it yourself with `:Neobar` or `:NeobarToggle`. Without edgy the bar is an ordinary full-height split.
+
+## Using it
+
+Click an icon, or press `1`-`9` / `<CR>` in the bar. Activating a tool that is already open closes it.
 
 ## Configuration
 
@@ -97,11 +102,12 @@ require("neobar").setup({
     debug = { enabled = true },
     test = { enabled = true },
     run = { enabled = true },
+    terminal = { enabled = true },
   },
 })
 ```
 
-A slot only appears if it is both `enabled = true` **and** has a real adapter (see the status table). Disabling a not-yet-built slot has no visible effect.
+A slot only appears if it is both `enabled = true` **and** has a real adapter (see the status table).
 
 ### Custom adapters
 
@@ -182,10 +188,12 @@ local s = neobar_edgy.snippet({ position = "left" })
 |---|---|
 | `:Neobar` | Open the window directly (edgy will still capture it by filetype) |
 | `:NeobarToggle` | Close it if open, otherwise open it |
+| `:NeobarClose` | Close it |
+| `:NeobarFocus` | Focus the bar, opening it first if needed |
 
 ## How it docks
 
-Neobar's window is a plain floating window with `filetype = "neobar"`. edgy.nvim relocates and pins **any** window matching a filetype it is configured to watch for.
+With edgy loaded, neobar's window is a plain floating window with `filetype = "neobar"`. edgy.nvim relocates and pins **any** window matching a filetype it is configured to watch for.
 
 Important size rule:
 
@@ -201,12 +209,12 @@ nui.nvim is used for `nui.line`/`nui.text` — rendering each icon row with per-
 ## Testing
 
 ```sh
-nvim --headless -u tests/minimal_init.lua -c "PlenaryBustedDirectory tests/neobar/"
+scripts/test.sh
 ```
 
-Requires `plenary.nvim` and `nui.nvim` already installed wherever your plugin manager puts them (`tests/minimal_init.lua` globs `~/.local/share/nvim/lazy/*` by default).
+Requires `plenary.nvim` and `nui.nvim`, either cloned into `.deps/` or already installed by lazy.nvim.
 
-Most of the suite (`config_spec`, `init_spec`, `adapters_spec`, `window_spec`) tests the registry, config merging, adapter contracts, and rendering in isolation, using stub adapters rather than the real Snacks/lazy.nvim calls. `adapters_live_spec` exercises the *real* `is_open()` functions and reports itself as **pending** (not failing) if `Snacks`/`lazy.nvim` aren't loaded — that's expected outside a full Neovim session with the actual plugin set installed.
+Most of the suite tests the registry, config merging, adapter contracts, and rendering in isolation, using stub adapters rather than the real Snacks/lazy.nvim calls. `adapters_live_spec` exercises the *real* `is_open()` functions and reports itself as **pending** (not failing) if `Snacks`/`lazy.nvim` aren't loaded — that's expected outside a full Neovim session with the actual plugin set installed.
 
 ## Full documentation
 

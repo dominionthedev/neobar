@@ -7,3 +7,7 @@
 
 # Test/dev scratch
 /tests/scratch/
+
+# Generated
+/doc/tags
+/.deps/

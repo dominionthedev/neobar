@@ -1,26 +1,20 @@
--- Minimal init for running neobar's test suite reproducibly.
+-- Minimal init for running neobar's test suite; use scripts/test.sh.
 --
--- Usage (from the neobar repo root):
---   nvim --headless -u tests/minimal_init.lua \
---     -c "PlenaryBustedDirectory tests/neobar/"
---
--- This assumes plenary.nvim and nui.nvim are already installed
--- somewhere lazy.nvim (or whatever you use) puts them — it does NOT
--- install them itself. Most of the suite (config_spec, init_spec,
--- adapters_spec, window_spec) only needs those two. adapters_live_spec
--- additionally needs Snacks.nvim and lazy.nvim actually loaded to do
--- anything beyond reporting itself as pending — that's expected, see
--- the comment at the top of that file.
+-- plenary.nvim and nui.nvim come from .deps/ if vendored there (as CI
+-- does), otherwise from wherever lazy.nvim installed them. The live
+-- adapter specs also want snacks.nvim and lazy.nvim, and report
+-- themselves as pending without them.
 
-local data_path = vim.fn.stdpath("data")
+vim.opt.swapfile = false
+vim.opt.runtimepath:prepend(vim.fn.getcwd())
 
--- Adjust this glob if your plugins live somewhere other than the
--- standard lazy.nvim install path.
-local plugin_glob = data_path .. "/lazy/*"
-
-vim.opt.runtimepath:append(vim.fn.getcwd())
-for _, path in ipairs(vim.fn.glob(plugin_glob, false, true)) do
-    vim.opt.runtimepath:append(path)
+for _, name in ipairs({ "plenary.nvim", "nui.nvim", "snacks.nvim", "lazy.nvim" }) do
+    for _, root in ipairs({ vim.fn.getcwd() .. "/.deps", vim.fn.stdpath("data") .. "/lazy" }) do
+        if vim.fn.isdirectory(root .. "/" .. name) == 1 then
+            vim.opt.runtimepath:append(root .. "/" .. name)
+            break
+        end
+    end
 end
 
 vim.cmd("runtime plugin/plenary.vim")

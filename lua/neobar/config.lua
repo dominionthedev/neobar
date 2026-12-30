@@ -48,7 +48,15 @@ M.defaults = {
 ---@param opts? neobar.Config
 ---@return neobar.Config
 function M.resolve(opts)
-  return vim.tbl_deep_extend("force", {}, M.defaults, opts or {})
+  local resolved = vim.tbl_deep_extend("force", {}, M.defaults, opts or {})
+  -- `side` alone replaces a multi-edge default like debug's; otherwise the
+  -- default `sides` would survive the merge and quietly win.
+  for name, slot in pairs(opts and opts.slots or {}) do
+    if slot.side and not slot.sides then
+      resolved.slots[name].sides = { slot.side }
+    end
+  end
+  return resolved
 end
 
 return M

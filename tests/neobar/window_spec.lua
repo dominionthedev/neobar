@@ -71,3 +71,78 @@ describe("neobar.window render()", function()
         assert.is_true(ok)
     end)
 end)
+
+describe("neobar.window as a standalone split (no edgy)", function()
+    local toggled
+
+    before_each(function()
+        neobar.setup({ edgy = false })
+        toggled = 0
+        neobar.register({
+            name = "explorer",
+            open = function()
+                toggled = toggled + 1
+            end,
+            is_open = function()
+                return false
+            end,
+        })
+    end)
+
+    after_each(function()
+        window.close()
+    end)
+
+    it("takes its own column instead of covering the text", function()
+        local editor = vim.api.nvim_get_current_win()
+        window.open()
+        assert.are.equal("", vim.api.nvim_win_get_config(window.win).relative)
+        assert.are.equal(5, vim.api.nvim_win_get_width(window.win))
+        assert.are.equal(0, vim.api.nvim_win_get_position(window.win)[2])
+        assert.is_true(vim.api.nvim_win_get_position(editor)[2] > 5)
+        vim.cmd("vsplit | wincmd =")
+        assert.are.equal(5, vim.api.nvim_win_get_width(window.win))
+        vim.cmd("close")
+    end)
+
+    it("focus() lands in the bar even when it had to open it", function()
+        window.focus()
+        assert.are.equal(window.win, vim.api.nvim_get_current_win())
+    end)
+
+    it("activates the icon that was clicked from another window, on the first click", function()
+        -- Real input is only processed by an idle Neovim, so drive a child.
+        local child = vim.fn.jobstart(
+            { vim.v.progpath, "--embed", "--headless", "-u", "tests/minimal_init.lua" },
+            { rpc = true }
+        )
+        local function lua(code)
+            return vim.rpcrequest(child, "nvim_exec_lua", code, {})
+        end
+        lua([[
+            vim.o.mouse = "a"
+            _G.opened = 0
+            local neobar = require("neobar")
+            neobar.setup({ edgy = false })
+            neobar.register({
+                name = "explorer",
+                open = function() _G.opened = _G.opened + 1 end,
+                is_open = function() return false end,
+            })
+            _G.editor = vim.api.nvim_get_current_win()
+            require("neobar.window").open()
+            vim.cmd("redraw")
+        ]])
+        -- Row 0 is the top pad; explorer is the first icon, on row 1.
+        vim.rpcrequest(child, "nvim_input_mouse", "left", "press", "", 0, 1, 2)
+        vim.rpcrequest(child, "nvim_input_mouse", "left", "release", "", 0, 1, 2)
+        vim.wait(1000, function()
+            return lua("return _G.opened") > 0
+        end)
+        local opened = lua("return _G.opened")
+        local back = lua("return vim.api.nvim_get_current_win() == _G.editor")
+        vim.fn.jobstop(child)
+        assert.are.equal(1, opened)
+        assert.is_true(back)
+    end)
+end)

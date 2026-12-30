@@ -78,11 +78,17 @@ local function shares_side(sides_a, sides_b)
   return false
 end
 
---- Open the named adapter, enforcing exclusive-per-side when configured.
+--- Activate the named adapter: close it if it's open, otherwise open it,
+--- enforcing exclusive-per-side when configured.
 ---@param name string
 function M.open(name)
   local adapter = neobar.get(name)
   if not adapter then
+    return
+  end
+
+  if is_open(name) then
+    close_tool(name)
     return
   end
 
@@ -100,20 +106,23 @@ function M.open(name)
     end
   end
 
-  pcall(adapter.open)
+  local ok, err = pcall(adapter.open)
+  if not ok then
+    vim.notify(("neobar: %s failed to open: %s"):format(name, err), vim.log.levels.ERROR)
+    return
+  end
 
   for _, side in ipairs(sides) do
     active[side] = name
   end
 end
 
----@param side? string
+--- The tool last opened from the bar on `side`, if it is still open.
+---@param side string
 ---@return string|nil
 function M.active(side)
-  if side then
-    return active[side]
-  end
-  return nil
+  local name = active[side]
+  return name and is_open(name) and name or nil
 end
 
 function M.reset()

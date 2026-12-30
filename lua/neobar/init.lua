@@ -6,6 +6,7 @@
 --     open    = function() ... end,
 --     is_open = function() return true/false end,
 --     close?  = function() ... end,  -- optional; else open() is treated as toggle
+--                                    -- (activating an open tool closes it)
 --     side?   = "left"|"right"|"bottom"|"top",
 --     icon?   = "…",                 -- for custom adapters only
 --   }
@@ -69,7 +70,6 @@ end
 ---@param opts? neobar.Config
 function M.setup(opts)
     resolved_opts = require("neobar.config").resolve(opts)
-    custom_icons = {}
 
     local available = {
         explorer = "neobar.adapters.explorer",
@@ -103,17 +103,18 @@ function M.setup(opts)
 
     if resolved_opts.edgy then
         local position = resolved_opts.position or "left"
-        vim.api.nvim_create_autocmd("VimEnter", {
-            once = true,
-            callback = function()
-                vim.schedule(function()
-                    local ok, edgy = pcall(require, "edgy")
-                    if ok and edgy and edgy.open then
-                        edgy.open(position)
-                    end
-                end)
-            end,
-        })
+        local open_edgebar = vim.schedule_wrap(function()
+            local ok, edgy = pcall(require, "edgy")
+            if ok and edgy and edgy.open then
+                edgy.open(position)
+            end
+        end)
+        -- Lazy-loaded after startup, VimEnter has already been and gone.
+        if vim.v.vim_did_enter == 1 then
+            open_edgebar()
+        else
+            vim.api.nvim_create_autocmd("VimEnter", { once = true, callback = open_edgebar })
+        end
     end
 end
 
